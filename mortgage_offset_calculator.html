@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Mortgage + Offset Payoff Simulator</title>
+  <style>
+    :root{
+      --bg:#0f1220;
+      --card:#171a2b;
+      --muted:#7c86a2;
+      --text:#e6e9f5;
+      --accent:#5ef2b4;
+      --accent2:#7ab6ff;
+      --warn:#ffcf6b;
+      --bad:#ff7a84;
+      --good:#6cff9e;
+      --grid:#22263d;
+      --border:#242946;
+    }
+    *{box-sizing:border-box;}
+    html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,Apple Color Emoji,Segoe UI Emoji;}
+    h1,h2,h3{margin:0 0 .6rem 0}
+    h1{font-size:1.5rem}
+    h2{font-size:1.1rem;color:var(--muted);font-weight:600}
+    p{color:var(--muted)}
+    a{color:var(--accent)}
+
+    .wrap{max-width:1200px;margin:0 auto;padding:20px}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+    .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px}
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+    label{display:block;font-size:.85rem;color:var(--muted);margin-bottom:4px}
+    input,select,button,textarea{
+      width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border);
+      background:#0d1020;color:var(--text);outline:none;
+    }
+    input:focus,select:focus,textarea:focus{border-color:var(--accent2)}
+    button{cursor:pointer;border-color:#2a315a;background:#1b2141}
+    button.primary{background:linear-gradient(135deg,var(--accent2),var(--accent));color:#04121a;border:0;font-weight:700}
+    .muted{color:var(--muted)}
+    .kpi{display:flex;gap:14px;flex-wrap:wrap}
+    .kpi .pill{background:#0d1122;border:1px solid var(--border);border-radius:12px;padding:12px 14px;min-width:160px}
+    .pill .big{font-size:1.15rem;font-variant-numeric:tabular-nums}
+    .pill small{display:block;color:var(--muted);margin-top:2px}
+    .divider{height:1px;background:var(--border);margin:12px 0}
+    table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+    th,td{border-bottom:1px solid var(--border);padding:8px 6px;text-align:right}
+    th:first-child,td:first-child{text-align:left}
+    .right{float:right}
+    .flex{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+    .tag{background:#0d1122;border:1px solid var(--border);color:var(--muted);padding:4px 8px;border-radius:999px;font-size:.8rem}
+    .success{color:var(--good)}
+    .warning{color:var(--warn)}
+    .danger{color:var(--bad)}
+    canvas{background:#0b0e1a;border:1px solid var(--border);border-radius:12px}
+    .small{font-size:.85rem}
+    .center{display:flex;justify-content:center;align-items:center}
+    .help{font-size:.8rem;color:var(--muted)}
+    .list{display:flex;flex-direction:column;gap:10px}
+    .lump-row{display:grid;grid-template-columns:1.1fr .9fr .8fr .9fr .6fr auto;gap:8px;align-items:end}
+    .lump-row > div{display:flex;flex-direction:column}
+    .remove{background:#2a1730;border-color:#5a2748}
+    @media (max-width: 920px){
+      .grid{grid-template-columns:1fr}
+      .row,.row3{grid-template-columns:1fr}
+      .lump-row{grid-template-columns:1fr 1fr 1fr 1fr 1fr auto}
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Mortgage + Offset Payoff Simulator</h1>
+    <p class="muted">Australian-style offset model. Repayments are calculated on the standard amortisation schedule; interest is charged on <em>principal − offset balance</em>. Offset deposits reduce interest and accelerate payoff. Toggle lump sums to test “what-ifs”.</p>
+
+    <div class="grid">
+      <div class="card">
+        <h2>1) Loan &amp; Offset Details</h2>
+        <div class="row">
+          <div>
+            <label>Loan amount (principal)</label>
+            <input id="loanAmount" type="number" step="0.01" value="1600000">
+          </div>
+          <div>
+            <label>Annual interest rate (%)</label>
+            <input id="annualRate" type="number" step="0.001" value="5.50">
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label>Term (years)</label>
+            <input id="termYears" type="number" value="30">
+          </div>
+          <div>
+            <label>Start date (YYYY-MM)</label>
+            <input id="startDate" type="month" value="2025-09">
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label>Current offset balance</label>
+            <input id="offsetStart" type="number" step="0.01" value="175000">
+          </div>
+          <div>
+            <label>Monthly offset contribution</label>
+            <input id="offsetMonthly" type="number" step="0.01" value="11000">
+          </div>
+        </div>
+        <div class="divider"></div>
+        <h2>2) Lump Sum Contributions to Offset</h2>
+        <div id="lumpsArea" class="list"></div>
+        <div class="flex">
+          <button id="addLumpBtn">+ Add lump contribution</button>
+          <span class="help">You can add multiple. These go into the <strong>offset</strong>, not principal.</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>3) Assumptions</h2>
+        <div class="row">
+          <div>
+            <label>Repayment frequency</label>
+            <select id="frequency">
+              <option value="monthly" selected>Monthly (standard)</option>
+            </select>
+          </div>
+          <div>
+            <label>Compute baseline vs scenario</label>
+            <select id="baselineMode">
+              <option value="baseline_with_initial_offset" selected>Baseline keeps initial offset, no new deposits</option>
+              <option value="baseline_zero_offset">Baseline with zero offset</option>
+            </select>
+          </div>
+        </div>
+        <p class="help">Baseline is used to compute "time saved" and "interest saved". Scenario uses your monthly + lump offset deposits.</p>
+
+        <div class="divider"></div>
+        <h2>4) Run</h2>
+        <div class="flex">
+          <button class="primary" id="runBtn">Calculate</button>
+          <button id="exportBtn">Export CSV (scenario)</button>
+        </div>
+        <p id="error" class="danger"></p>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <h2>Results</h2>
+      <div class="kpi" id="kpis">
+        <!-- Filled by JS -->
+      </div>
+      <div class="divider"></div>
+      <div class="row">
+        <div>
+          <h3>Balance vs Offset over time</h3>
+          <canvas id="chart" height="280"></canvas>
+        </div>
+        <div>
+          <h3>Amortisation (first 36 months)</h3>
+          <div class="small help">Scenario schedule preview. Export CSV for the full table.</div>
+          <div style="max-height:300px;overflow:auto">
+            <table id="table">
+              <thead>
+                <tr>
+                  <th>Month</th>
+                  <th>Date</th>
+                  <th>Payment</th>
+                  <th>Interest</th>
+                  <th>Principal</th>
+                  <th>Principal Bal</th>
+                  <th>Offset Bal</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <p class="muted small">Tip: “Mortgage equilibrium” is the point where offset ≥ remaining principal. After that, effective interest is ~0 (until principal falls below offset). This app flags that date for your scenario.</p>
+  </div>
+
+  <script>
+    // Tiny chart helper (no external libs)
+    function drawChart(canvas, series){
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width = canvas.clientWidth*2;
+      const H = canvas.height = canvas.clientHeight*2;
+      ctx.clearRect(0,0,W,H);
+
+      const pad = 60;
+      const innerW = W - pad*2;
+      const innerH = H - pad*2;
+
+      // Axis
+      ctx.strokeStyle = '#2a2f4d';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(pad, pad);
+      ctx.lineTo(pad, H-pad);
+      ctx.lineTo(W-pad, H-pad);
+      ctx.stroke();
+
+      // Determine max Y
+      let maxY = 0;
+      let maxX = 0;
+      series.forEach(s=>{
+        s.data.forEach((v,i)=>{
+          if(v>maxY) maxY = v;
+          if(i>maxX) maxX=i;
+        });
+      });
+      if(maxY<=0) maxY = 1;
+
+      const ticks = 5;
+      ctx.fillStyle = '#7c86a2';
+      ctx.font = '28px system-ui';
+
+      for(let t=0;t<=ticks;t++){
+        const yy = H - pad - (t/ticks)*innerH;
+        const val = (t/ticks)*maxY;
+        ctx.fillText(formatCurrency(val), 8, yy+10);
+        ctx.strokeStyle = '#1e2440';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(pad, yy);
+        ctx.lineTo(W-pad, yy);
+        ctx.stroke();
+      }
+
+      // X ticks (quarters-ish)
+      const xTicks = 8;
+      for(let t=0;t<=xTicks;t++){
+        const xx = pad + (t/xTicks)*innerW;
+        ctx.strokeStyle = '#1e2440';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(xx, H-pad);
+        ctx.lineTo(xx, H-pad-8);
+        ctx.stroke();
+      }
+
+      // Lines
+      const colors = ['#7ab6ff','#5ef2b4','#ffcf6b','#ff7a84'];
+      series.forEach((s,si)=>{
+        ctx.beginPath();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = colors[si%colors.length];
+        s.data.forEach((v,i)=>{
+          const x = pad + (i/maxX)*innerW;
+          const y = H - pad - (v/maxY)*innerH;
+          if(i===0) ctx.moveTo(x,y);
+          else ctx.lineTo(x,y);
+        });
+        ctx.stroke();
+        // legend
+        ctx.fillStyle = colors[si%colors.length];
+        ctx.fillRect(W - pad - 260, pad + 10 + si*40, 36, 12);
+        ctx.fillStyle = '#e6e9f5';
+        ctx.fillText(s.name, W - pad - 215, pad + 20 + si*40);
+      });
+    }
+
+    function formatCurrency(x){
+      if (!isFinite(x)) return '$0';
+      const abs = Math.abs(x);
+      if (abs >= 1e9) return '$' + (x/1e9).toFixed(2) + 'b';
+      if (abs >= 1e6) return '$' + (x/1e6).toFixed(2) + 'm';
+      return '$' + Number(x).toLocaleString(undefined,{maximumFractionDigits:0});
+    }
+
+    // Lump UI
+    function lumpRow(init){
+      const row = document.createElement('div');
+      row.className = 'lump-row';
+      row.innerHTML = `
+        <div>
+          <label>Amount</label>
+          <input type="number" step="0.01" class="l_amount" value="${init.amount||0}">
+        </div>
+        <div>
+          <label>Frequency</label>
+          <select class="l_freq">
+            <option value="once" ${init.freq==='once'?'selected':''}>Once</option>
+            <option value="yearly" ${init.freq==='yearly'?'selected':''}>Yearly</option>
+            <option value="quarterly" ${init.freq==='quarterly'?'selected':''}>Quarterly</option>
+            <option value="every_n_months" ${init.freq==='every_n_months'?'selected':''}>Every N months</option>
+          </select>
+        </div>
+        <div>
+          <label>Start (YYYY-MM)</label>
+          <input type="month" class="l_start" value="${init.start||document.getElementById('startDate').value}">
+        </div>
+        <div>
+          <label>N (if every N months)</label>
+          <input type="number" class="l_n" value="${init.n||12}">
+        </div>
+        <div>
+          <label>Count (for limited repeats, blank = unlimited)</label>
+          <input type="number" class="l_count" value="${init.count||''}">
+        </div>
+        <div>
+          <button class="remove">Remove</button>
+        </div>
+      `;
+      row.querySelector('.remove').addEventListener('click', ()=> row.remove());
+      return row;
+    }
+
+    function getLumps(){
+      const list = [];
+      document.querySelectorAll('.lump-row').forEach(r=>{
+        const amount = parseFloat(r.querySelector('.l_amount').value||'0');
+        const freq = r.querySelector('.l_freq').value;
+        const start = r.querySelector('.l_start').value;
+        const n = parseInt(r.querySelector('.l_n').value||'0',10);
+        const count = r.querySelector('.l_count').value === '' ? null : parseInt(r.querySelector('.l_count').value,10);
+        if(amount>0 && start) list.push({amount,freq,start,n,count});
+      });
+      return list;
+    }
+
+    // Date helpers
+    function ymToDate(ym){ // "YYYY-MM" to Date at day 1
+      const [y,m] = ym.split('-').map(x=>parseInt(x,10));
+      return new Date(y, m-1, 1);
+    }
+
+    function addMonths(d, n){
+      return new Date(d.getFullYear(), d.getMonth()+n, 1);
+    }
+
+    function sameYM(a,b){
+      return a.getFullYear()===b.getFullYear() && a.getMonth()===b.getMonth();
+    }
+
+    // Repayment calc
+    function monthlyRepayment(principal, annualRatePct, termYears){
+      const i = (annualRatePct/100)/12;
+      const n = termYears*12;
+      if(i===0) return principal/n;
+      return principal * (i*Math.pow(1+i,n)) / (Math.pow(1+i,n)-1);
+    }
+
+    function simulate(params, mode){
+      // mode: 'scenario' uses monthly + lumps; 'baseline' per baselineMode
+      const {
+        principal0, ratePct, termYears, startYM, offsetStart, offsetMonthly, lumps, baselineMode
+      } = params;
+
+      const repay = monthlyRepayment(principal0, ratePct, termYears);
+      const start = ymToDate(startYM);
+      const maxMonths = termYears*12 + 240; // safety buffer
+
+      let month = 0;
+      let principal = principal0;
+      let offset = (mode==='baseline' && baselineMode==='baseline_zero_offset') ? 0 : offsetStart;
+      let totalInterest = 0;
+      let equilibriumMonth = null;
+
+      const rows = [];
+      const seriesP = [];
+      const seriesO = [];
+
+      const isLumpDue = (d) => {
+        // Return total lump amount due this month across all lump definitions
+        let sum = 0;
+        lumps.forEach(L=>{
+          if(L.amount<=0) return;
+          const startD = ymToDate(L.start);
+          if(d < startD) return;
+
+          if(L.freq==='once'){
+            if(sameYM(d, startD)) sum += L.amount;
+          } else if(L.freq==='yearly'){
+            if(d.getMonth()===startD.getMonth()){
+              // if count specified, limit
+              if(L.count==null){
+                sum += L.amount;
+              } else {
+                const yearsSince = d.getFullYear() - startD.getFullYear();
+                if(yearsSince>=0 && yearsSince < L.count) sum += L.amount;
+              }
+            }
+          } else if(L.freq==='quarterly'){
+            const monthsSince = (d.getFullYear()-startD.getFullYear())*12 + (d.getMonth()-startD.getMonth());
+            if(monthsSince>=0 && monthsSince % 3 === 0){
+              if(L.count==null || Math.floor(monthsSince/3) < L.count) sum += L.amount;
+            }
+          } else if(L.freq==='every_n_months'){
+            const n = Math.max(1, parseInt(L.n||1,10));
+            const monthsSince = (d.getFullYear()-startD.getFullYear())*12 + (d.getMonth()-startD.getMonth());
+            if(monthsSince>=0 && monthsSince % n === 0){
+              if(L.count==null || Math.floor(monthsSince/n) < L.count) sum += L.amount;
+            }
+          }
+        });
+        return sum;
+      };
+
+      while (principal > 0 && month < maxMonths){
+        const d = addMonths(start, month);
+
+        // deposits to offset (only scenario mode uses recurring + lumps)
+        if(mode==='scenario'){
+          offset += offsetMonthly;
+          offset += isLumpDue(d);
+        }
+
+        // interest is on principal minus offset (not below 0)
+        const iRate = (ratePct/100)/12;
+        const interestBase = Math.max(0, principal - offset);
+        const interest = interestBase * iRate;
+
+        // standard repayment (same as baseline), cannot exceed principal + interest
+        const payment = Math.min(repay, principal + interest);
+        const principalReduction = payment - interest;
+
+        principal = Math.max(0, principal - principalReduction);
+
+        // track totals
+        totalInterest += interest;
+
+        if(equilibriumMonth===null && offset >= principal && principal>0){
+          equilibriumMonth = month; // first month where offset >= principal
+        }
+
+        // record rows
+        rows.push({
+          idx: month+1,
+          date: `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`,
+          payment, interest, principalReduction,
+          principalBal: principal, offsetBal: offset
+        });
+
+        seriesP.push(principal);
+        seriesO.push(offset);
+
+        month++;
+      }
+
+      const endDate = addMonths(ymToDate(startYM), rows.length-1);
+      const payoffDateStr = rows.length>0 ? `${endDate.getFullYear()}-${String(endDate.getMonth()+1).padStart(2,'0')}` : '—';
+
+      return {
+        repayment: repay,
+        months: rows.length,
+        payoffDateStr,
+        totalInterest,
+        rows,
+        seriesP, seriesO,
+        equilibriumMonth
+      };
+    }
+
+    const lumpsArea = document.getElementById('lumpsArea');
+    document.getElementById('addLumpBtn').addEventListener('click', ()=>{
+      lumpsArea.appendChild(lumpRow({amount:40000,freq:'yearly',start:document.getElementById('startDate').value,n:12,count:''}));
+    });
+
+    // Add one example row by default
+    lumpsArea.appendChild(lumpRow({amount:40000,freq:'yearly',start:document.getElementById('startDate').value,n:12,count:''}));
+
+    document.getElementById('runBtn').addEventListener('click', ()=>{
+      const err = document.getElementById('error');
+      err.textContent='';
+
+      const principal0 = parseFloat(document.getElementById('loanAmount').value||'0');
+      const ratePct = parseFloat(document.getElementById('annualRate').value||'0');
+      const termYears = parseInt(document.getElementById('termYears').value||'0',10);
+      const startYM = document.getElementById('startDate').value;
+      const offsetStart = parseFloat(document.getElementById('offsetStart').value||'0');
+      const offsetMonthly = parseFloat(document.getElementById('offsetMonthly').value||'0');
+      const baselineMode = document.getElementById('baselineMode').value;
+      const lumps = getLumps();
+
+      if(!(principal0>0 && ratePct>=0 && termYears>0 && startYM)){
+        err.textContent = 'Please fill loan amount, interest, term and start date.';
+        return;
+      }
+
+      const params = {principal0, ratePct, termYears, startYM, offsetStart, offsetMonthly, lumps, baselineMode};
+
+      const baseline = simulate(params,'baseline');
+      const scenario = simulate(params,'scenario');
+
+      // KPIs
+      const monthsSaved = Math.max(0, baseline.months - scenario.months);
+      const interestSaved = Math.max(0, baseline.totalInterest - scenario.totalInterest);
+
+      const eqDateStr = scenario.equilibriumMonth!==null
+        ? (()=>{
+            const d = (()=>{
+              const sd = ymToDate(startYM);
+              return addMonths(sd, scenario.equilibriumMonth);
+            })();
+            return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+          })()
+        : 'Not reached before payoff';
+
+      const kpi = document.getElementById('kpis');
+      kpi.innerHTML = `
+        <div class="pill">
+          <div class="big">${formatCurrency(baseline.repayment)}</div>
+          <small>Standard monthly repayment</small>
+        </div>
+        <div class="pill">
+          <div class="big">${baseline.payoffDateStr}</div>
+          <small>Baseline payoff date</small>
+        </div>
+        <div class="pill">
+          <div class="big">${scenario.payoffDateStr}</div>
+          <small>Scenario payoff date</small>
+        </div>
+        <div class="pill">
+          <div class="big">${monthsSaved} mo</div>
+          <small>Time saved vs baseline</small>
+        </div>
+        <div class="pill">
+          <div class="big">${formatCurrency(interestSaved)}</div>
+          <small>Interest saved vs baseline</small>
+        </div>
+        <div class="pill">
+          <div class="big">${eqDateStr}</div>
+          <small>“Mortgage equilibrium” date (offset ≥ principal)</small>
+        </div>
+      `;
+
+      // Chart
+      const chart = document.getElementById('chart');
+      drawChart(chart, [
+        {name:'Principal balance (scenario)', data:scenario.seriesP},
+        {name:'Offset balance (scenario)', data:scenario.seriesO}
+      ]);
+
+      // Table (first 36 rows)
+      const tbody = document.querySelector('#table tbody');
+      tbody.innerHTML='';
+      scenario.rows.slice(0,36).forEach(r=>{
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${r.idx}</td>
+          <td>${r.date}</td>
+          <td style="text-align:right">${formatCurrency(r.payment)}</td>
+          <td style="text-align:right">${formatCurrency(r.interest)}</td>
+          <td style="text-align:right">${formatCurrency(r.principalReduction)}</td>
+          <td style="text-align:right">${formatCurrency(r.principalBal)}</td>
+          <td style="text-align:right">${formatCurrency(r.offsetBal)}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      // CSV export handler
+      document.getElementById('exportBtn').onclick = ()=>{
+        const rows = scenario.rows;
+        const header = ['Month','Date','Payment','Interest','Principal','Principal Balance','Offset Balance'];
+        const csv = [header.join(',')].concat(rows.map(r=>[
+          r.idx,r.date,r.payment,r.interest,r.principalReduction,r.principalBal,r.offsetBal
+        ].join(','))).join('\n');
+
+        const blob = new Blob([csv], {type:'text/csv'});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'mortgage_offset_scenario.csv';
+        a.click();
+        URL.revokeObjectURL(url);
+      };
+    });
+  </script>
+</body>
+</html>
